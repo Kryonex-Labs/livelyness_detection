@@ -45,21 +45,17 @@ the internal barrel and does not export the `LivelynessDetection` class).
 
 | File | Answers |
 |------|---------|
-| [architecture.md](architecture.md) | How the code is organised; the frame→detect→capture pipeline; iOS (V1) vs Android (V2). |
-| [api-reference.md](api-reference.md) | Every consumer-facing symbol, param, and default. |
+| [architecture.md](architecture.md) | How the code is organised; the frame→detect→capture pipeline; where the motion heuristic and accessibility plug in. |
+| [api-reference.md](api-reference.md) | Every public class, field, type and default (the README is the quick start). |
 | [detection-flow.md](detection-flow.md) | How each gesture is actually decided (thresholds, blink two-phase, timeout, painters). |
-| [known-issues.md](known-issues.md) | Confirmed bugs, dead code, and footguns to work around. |
+| [known-issues.md](known-issues.md) | Current limitations, testing gaps, open GitHub issues, unused code. |
 | [security-and-anti-spoofing.md](security-and-anti-spoofing.md) | What the check does and does not defend against; how to read the result. |
 | [privacy-and-consent.md](privacy-and-consent.md) | Biometric data inventory, consent before `detect()`, retention. |
 | [server-side-verification.md](server-side-verification.md) | Server-issued challenges and image verification; why a client HMAC is not security. |
-| [versions.md](versions.md) | SDK / Flutter / FVM pins, dependency table, version-bump history. |
+| [versions.md](versions.md) | Version history, Flutter / Dart compatibility, dependencies, 0.0.1 to 2.x migration. |
 
 ## The one thing to know
 
 The result is a client-side signal and can be forged. Do not use it as the sole gate for KYC,
 payments or authentication; verify server-side
 ([server-side-verification.md](server-side-verification.md)).
-
-> Some pages below (architecture, api-reference, known-issues, versions) still describe the
-> pre-2.0 design (V1/V2 screens, `instance.detectLivelyness`, `camerawesome`). The source in
-> `lib/src/screens/livelyness_detection_screen.dart` and the root README are authoritative.
