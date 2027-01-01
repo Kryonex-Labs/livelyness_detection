@@ -36,8 +36,18 @@ class StepCardStyle {
 /// In v2.0 this fully replaces the old `configure()` singleton call: all
 /// detection thresholds, contour styling and UI colors now live here.
 class DetectionConfig {
-  /// Ordered list of liveness checks the user must pass.
+  /// Liveness checks the user must pass. They run in list order unless
+  /// [shuffleSteps] is true.
   final List<LivelynessStepItem> steps;
+
+  /// Shuffles the order of [steps] once per `detect()` call.
+  ///
+  /// This is UX friction, NOT replay defence. For replay defence, have your
+  /// server issue a one-time random step sequence and pass it as [steps]; see
+  /// docs/server-side-verification.md. Leave this `false` when passing a
+  /// server-issued step sequence: shuffling would break the server check that
+  /// `completedSteps` matches the issued order.
+  final bool shuffleSteps;
 
   /// Threshold values used while verifying each step (blink / head-turn /
   /// smile). When a step has no matching threshold, a sensible default is used.
@@ -134,6 +144,7 @@ class DetectionConfig {
 
   DetectionConfig({
     required this.steps,
+    this.shuffleSteps = false,
     this.thresholds = const [],
     this.startWithInfoScreen = false,
     this.maxSecToDetect = 15,
