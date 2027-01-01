@@ -72,7 +72,7 @@ against, see [security-and-anti-spoofing.md](security-and-anti-spoofing.md).
   2.0.1 or later. If it still reproduces, report device model, Android version, package
   version and a recording with `showFacialVertices: true`.
 - **#35 - Passive anti-spoofing (MiniFASNet).** The original proposal was a bundled TFLite
-  model with a `spoofScore`. 2.1.0 (unreleased) adds the opt-in motion heuristic instead, which is not PAD.
+  model with a `spoofScore`. 2.1.0 adds the opt-in motion heuristic instead, which is not PAD.
   The MiniFASNet approach is blocked on the licence of the model weights.
 - **#38 - Encrypted capture option.** Proposed `encryptionKey` on `DetectionConfig`, AES-256-GCM
   before writing, `CapturedImage.decrypt(key)`. Not implemented.

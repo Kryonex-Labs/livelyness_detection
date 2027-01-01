@@ -1,8 +1,8 @@
 # livelyness_detection
 
-![](https://img.shields.io/pub/publisher/livelyness_detection) ![](https://img.shields.io/github/issues-raw/GhagSagar23/livelyness_detection) ![](https://img.shields.io/github/languages/count/GhagSagar23/livelyness_detection)
+![](https://img.shields.io/pub/publisher/livelyness_detection) ![](https://img.shields.io/github/issues-raw/Kryonex-Labs/livelyness_detection) ![](https://img.shields.io/github/languages/count/Kryonex-Labs/livelyness_detection)
 ![](https://img.shields.io/pub/likes/livelyness_detection) ![](https://img.shields.io/pub/points/livelyness_detection) ![](https://img.shields.io/pub/popularity/livelyness_detection) ![](https://img.shields.io/pub/v/livelyness_detection)
-![](https://img.shields.io/github/directory-file-count/GhagSagar23/livelyness_detection) ![](https://img.shields.io/github/repo-size/GhagSagar23/livelyness_detection) ![](https://img.shields.io/github/commit-activity/w/GhagSagar23/livelyness_detection) ![](https://img.shields.io/github/contributors/GhagSagar23/livelyness_detection)
+![](https://img.shields.io/github/directory-file-count/Kryonex-Labs/livelyness_detection) ![](https://img.shields.io/github/repo-size/Kryonex-Labs/livelyness_detection) ![](https://img.shields.io/github/commit-activity/w/Kryonex-Labs/livelyness_detection) ![](https://img.shields.io/github/contributors/Kryonex-Labs/livelyness_detection)
 
 ## Index
 
@@ -109,6 +109,9 @@ The returned `CapturedImage` contains:
 - `imgPath` - path to the captured JPEG
 - `didCaptureAutomatically` - `true` if captured after all steps passed, `false` if the user used the manual capture fallback after timeout
 - `completedSteps` - list of steps the user completed
+- `motionHeuristicResult` - `MotionHeuristicResult?`; `null` unless `motionHeuristicConfig.enabled` is `true`. Advisory only
+
+Call `await result.delete()` when you are done with the file (see [Privacy & Biometric Data](#privacy--biometric-data)).
 
 ### Demo
 
@@ -124,7 +127,7 @@ The main configuration object passed to `LivelynessDetection.detect()`.
 |-----------|------|---------|-------------|
 | `steps` | `List<LivelynessStepItem>` | **required** | Liveness challenges the user must complete. Run in list order unless `shuffleSteps` is set. |
 | `shuffleSteps` | `bool` | `false` | Shuffle step order once per `detect()` call. UX friction only, not replay defence; for that, have your server issue a one-time random step sequence and pass it as `steps` (see [server-side-verification](docs/server-side-verification.md)). Must stay `false` with a server-issued sequence, since shuffling breaks the server check that `completedSteps` matches the issued order. |
-| `thresholds` | `List<DetectionThreshold>?` | `null` | Custom sensitivity thresholds per detection type. Uses built-in defaults when `null`. |
+| `thresholds` | `List<DetectionThreshold>` | `const []` | Custom sensitivity thresholds per detection type. Built-in defaults apply when empty. |
 | `startWithInfoScreen` | `bool` | `false` | Show an instructional screen before detection begins. |
 | `maxSecToDetect` | `int` | `15` | Timeout in seconds. Detection ends after this duration. |
 | `allowAfterMaxSec` | `bool` | `false` | If `true`, a manual capture button appears on timeout and a tap returns a `CapturedImage` with `didCaptureAutomatically: false` (steps not necessarily completed). If `false`, timeout returns `null`. |
@@ -139,22 +142,22 @@ The main configuration object passed to `LivelynessDetection.detect()`.
 | `captureButtonColor` | `Color?` | `null` | Color of the manual capture button. |
 | `overlayColor` | `Color` | `0xCC000000` | Color of the area outside the face oval. |
 | `progressColor` | `Color` | `0xFF4CD964` | Color of the progress ring around the oval. |
-| `stepCardStyle` | `StepCardStyle?` | `null` | Styling for the step instruction card. |
-| `ovalConfig` | `OvalConfig?` | `null` | Shape and size of the face oval guide. |
-| `cameraConfig` | `CameraConfig?` | `null` | Camera resolution, lens, and FPS. |
-| `motionHeuristicConfig` | `MotionHeuristicConfig` | disabled | Opt-in advisory motion heuristic (`enabled: false` by default). Flags a still, flat, non-moving image; it is **not** anti-spoofing and does not catch hand-held photos, screen replays, deepfakes, or masks. See [Security & anti-spoofing](docs/security-and-anti-spoofing.md). |
+| `stepCardStyle` | `StepCardStyle` | `const StepCardStyle()` | Styling for the step instruction card. |
+| `ovalConfig` | `OvalConfig` | `const OvalConfig()` | Shape and size of the face oval guide. |
+| `cameraConfig` | `CameraConfig` | `const CameraConfig()` | Camera resolution, lens, and FPS. |
+| `motionHeuristicConfig` | `MotionHeuristicConfig` | `MotionHeuristicConfig()` (disabled) | Opt-in advisory motion heuristic (`enabled: false` by default). Flags a still, flat, non-moving image; it is **not** anti-spoofing and does not catch hand-held photos, screen replays, deepfakes, or masks. See [Security & anti-spoofing](docs/security-and-anti-spoofing.md). |
 | `semanticsConfig` | `LivelynessSemanticsConfig` | `const LivelynessSemanticsConfig()` | Screen-reader labels/announcements and haptics. See [Accessibility](#accessibility). |
-| `infoScreenConfig` | `InfoScreenConfig?` | `null` | Content for the info screen (when `startWithInfoScreen` is `true`). |
-| `routeBuilder` | `Route Function(Widget)?` | `null` | Custom route transition. Uses `MaterialPageRoute` when `null`. |
+| `infoScreenConfig` | `InfoScreenConfig` | `const InfoScreenConfig()` | Content for the info screen (when `startWithInfoScreen` is `true`). |
+| `routeBuilder` | `Route<CapturedImage?> Function(Widget screen)?` | `null` | Custom route transition. Uses `MaterialPageRoute` when `null`. |
 
 #### Callbacks
 
 | Callback | Signature | Description |
 |----------|-----------|-------------|
-| `onStepCompleted` | `void Function(LivelynessStep)` | Fired each time a step is completed. |
-| `onFaceDetected` | `void Function(FaceDetectionModel)` | Fired on every frame where a face is detected. |
-| `onTimeout` | `void Function()` | Fired when `maxSecToDetect` is reached. |
-| `onComplete` | `void Function(CapturedImage)` | Fired when all steps complete and the image is captured. |
+| `onStepCompleted` | `void Function(LivelynessStep step, int completedCount, int totalSteps)?` | Fired each time a step is completed, with the number of steps done so far and the total. |
+| `onFaceDetected` | `void Function(Face face)?` | Fired on every frame where a face is detected. `Face` is ML Kit's type and is biometric data: do not log or persist it. |
+| `onTimeout` | `void Function()?` | Fired when `maxSecToDetect` is reached. |
+| `onComplete` | `void Function(CapturedImage? result)?` | Fired with the final result just before the screen closes. `null` if no image was captured. |
 
 ### LivelynessStep & LivelynessStepItem
 
@@ -178,6 +181,8 @@ LivelynessStepItem(
 )
 ```
 
+`step`, `title` and `isCompleted` are required. `thresholdToCheck` (`double?`) is stored but not read by the detection screen; use `DetectionThreshold` instead.
+
 ### DetectionThreshold
 
 Fine-tune sensitivity per detection type. Pass these in `DetectionConfig.thresholds`.
@@ -199,7 +204,7 @@ Fine-tune sensitivity per detection type. Pass these in `DetectionConfig.thresho
 
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
-| `rotationAngle` | `45.0` | 0 - 180 | Minimum head rotation angle (degrees) to register a turn. |
+| `rotationAngle` | `45.0` | above 0, below 180 | Minimum head rotation angle (degrees) to register a turn. |
 
 ```dart
 DetectionConfig(
@@ -241,28 +246,28 @@ Controls the face guide oval overlay.
 
 Customize the instruction card shown during each step.
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `backgroundColor` | `Color?` | Card background color. |
-| `borderColor` | `Color?` | Card border color. |
-| `borderRadius` | `BorderRadius?` | Card corner radius. |
-| `textStyle` | `TextStyle?` | Text style for the step title. |
-| `iconColor` | `Color?` | Color of the step icon. |
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `backgroundColor` | `Color` | `0x33FFFFFF` | Card background color. |
+| `borderColor` | `Color` | `0x4DFFFFFF` | Card border color. |
+| `borderRadius` | `double` | `20` | Card corner radius. |
+| `textStyle` | `TextStyle` | white, size 20, `w600` | Text style for the step title. |
+| `iconColor` | `Color` | `Colors.white` | Color of the step icon. |
 
 ### InfoScreenConfig
 
 Shown when `startWithInfoScreen: true`. Lets you display preparation instructions before detection.
 
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `title` | `String?` | Screen title. |
-| `subtitle` | `String?` | Subtitle / description. |
-| `guidanceItems` | `List<GuidanceItem>?` | List of guidance tips (icon + text pairs). |
-| `buttonText` | `String?` | CTA button text. |
-| `backgroundGradient` | `Gradient?` | Background gradient. |
-| `buttonGradient` | `Gradient?` | Button gradient. |
-| `lottieAsset` | `String?` | Lottie animation asset path. |
-| `lottieFromPackage` | `bool?` | Whether the Lottie asset is from a package. |
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `title` | `String` | `"Verify it's really you"` | Screen title. |
+| `subtitle` | `String` | `"Follow the on-screen prompts to confirm you're a real, live person."` | Subtitle / description. |
+| `guidanceItems` | `List<GuidanceItem>` | two built-in tips (lighting, look straight) | Guidance tips. Each `GuidanceItem` has a required `icon` (`IconData`), `title` and `description` (`String`). |
+| `buttonText` | `String` | `"Begin Verification"` | CTA button text. |
+| `backgroundGradient` | `List<Color>` | `[0xFF14161B, 0xFF1F2330]` | Background gradient colors. |
+| `buttonGradient` | `List<Color>` | `[0xFF00E5A0, 0xFF00B4D8]` | Button gradient colors. |
+| `lottieAsset` | `String?` | `null` | Lottie animation asset path. |
+| `lottieFromPackage` | `bool` | `false` | Whether the Lottie asset is from a package. |
 
 ### LivelynessSemanticsConfig
 
@@ -325,4 +330,4 @@ Details: [Privacy & consent](docs/privacy-and-consent.md) and [Server-side verif
 
 ## Contributors
 
-<a href="https://github.com/GhagSagar23/livelyness_detection/graphs/contributors"><img src="https://contrib.rocks/image?repo=GhagSagar23/livelyness_detection" width="128" height="128" /></a>
+<a href="https://github.com/Kryonex-Labs/livelyness_detection/graphs/contributors"><img src="https://contrib.rocks/image?repo=Kryonex-Labs/livelyness_detection" width="128" height="128" /></a>
