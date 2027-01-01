@@ -14,6 +14,10 @@
 - **Client-side and unauthenticated.** `PadResult` is produced on-device and is not signed or attested. Do **not** treat it as server-side proof of liveness; the server / downstream must independently re-verify the capture.
 - Phase 1 detects flat printed photos only. Screen replays and 3D masks are out of scope (planned for a later TFLite-based phase).
 
+### Added
+
+- `DetectionConfig.shuffleSteps` (default `false`): shuffles step order once per `detect()` call. UX friction, not replay defence.
+
 ### Docs
 
 - README: replaced overclaiming intro with an honest description (on-device active challenge-response; no texture/depth/passive PAD) and added a "not certified anti-spoofing" callout.
