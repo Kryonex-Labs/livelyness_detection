@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart';
 import 'package:livelyness_detection/index.dart';
+// Not re-exported by the barrel (package-internal); import directly.
+import 'package:livelyness_detection/src/core/helpers/semantics_helpers.dart';
 
 /// Latest detected face plus the metadata needed to draw its vertices overlay.
 typedef _FaceOverlay = (Face face, Size size, InputImageRotation rotation);
@@ -67,6 +69,11 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
 
   Timer? _timerToDetectFace;
   bool _isCaptureButtonVisible = false;
+
+  // Whether a face was detected on the previous processed frame. Used to emit
+  // the face-lost announcement once per present->absent transition instead of
+  // every frame.
+  bool _faceVisible = false;
 
   // Monotonic clock + timestamp of the last frame actually handed to the
   // detector, used to throttle processing to cameraConfig.maxDetectionFps.
@@ -268,8 +275,12 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
         if (onTimeout != null) _safeInvoke('onTimeout', onTimeout);
         if (widget.config.allowAfterMaxSec) {
           if (mounted) setState(() => _isCaptureButtonVisible = true);
+          _announce(widget.config.semanticsConfig.captureAvailableAnnouncement);
           return;
         }
+        // Announced immediately before the route pops, so a screen reader may
+        // clip it. Acceptable: the host screen regains focus and speaks next.
+        _announce(widget.config.semanticsConfig.timeoutAnnouncement);
         _onDetectionCompleted(imgToReturn: null);
       },
     );
@@ -358,6 +369,7 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
       final metadata = inputImage.metadata;
 
       if (metadata != null && faces.isNotEmpty) {
+        _faceVisible = true;
         final Face firstFace = faces.first;
         // Guarded so a throw from the consumer cannot skip step detection for
         // this frame; also suppressed once completion/transition has begun.
@@ -372,6 +384,17 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
         _detect(face: firstFace, step: currentStep);
       } else {
         if (widget.config.showFacialVertices) _faceNotifier.value = null;
+        // Defer the face-lost announcement (and the _faceVisible flip) until a
+        // reset can actually run: mid-transition/capture/completion _resetSteps
+        // no-ops, so announcing "face lost" then would be misleading. Leaving
+        // _faceVisible true keeps the present->absent announcement pending so it
+        // fires once the window clears and the reset really happens.
+        if (!_transitioning && !_isCompleted && !_isTakingPicture) {
+          if (_faceVisible) {
+            _announce(widget.config.semanticsConfig.faceLostAnnouncement);
+          }
+          _faceVisible = false;
+        }
         _resetSteps();
       }
     } catch (_) {
@@ -443,6 +466,7 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
     if (idx < 0 || _steps[idx].isCompleted) return;
     _steps[idx] = _steps[idx].copyWith(isCompleted: true);
     _didCloseEyes = false;
+    livelynessHaptic(widget.config.semanticsConfig);
     final int completedCount = _steps.where((s) => s.isCompleted).length;
     final onStepCompleted = widget.config.onStepCompleted;
     if (onStepCompleted != null) {
@@ -470,10 +494,13 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
     setState(() => _showCheck = false);
 
     if (_currentIndex + 1 <= _steps.length - 1) {
+      // No explicit "step completed" announcement: the next step's live-region
+      // title re-announces on change and the haptic already signals completion.
       setState(() => _currentIndex++);
       _transitioning = false;
     } else {
       _transitioning = false;
+      _announce(widget.config.semanticsConfig.verificationCompleteAnnouncement);
       _takePicture(didCaptureAutomatically: true);
     }
   }
@@ -604,6 +631,13 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
     }
   }
 
+  /// Announces [msg] to screen readers, guarded on `mounted` and the config's
+  /// `announce` flag. Callers announce only on state transitions.
+  void _announce(String msg) {
+    if (!mounted) return;
+    livelynessAnnounce(context, widget.config.semanticsConfig, msg);
+  }
+
   //* MARK: - UI
   //? =========================================================
   @override
@@ -625,9 +659,9 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
           Positioned(
             top: MediaQuery.of(context).padding.top + 8,
             left: 12,
-            child: _GlassCircleButton(
+            child: GlassCircleButton(
               icon: Icons.close_rounded,
-              semanticLabel: 'Close liveness check',
+              semanticLabel: widget.config.semanticsConfig.closeLabel,
               onTap: () => _onDetectionCompleted(
                 imgToReturn: null,
                 didCaptureAutomatically: null,
@@ -648,25 +682,33 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
       fit: StackFit.expand,
       children: [
         _buildFullBleedPreview(controller),
-        // Frosted surroundings outside the oval.
-        ClipPath(
-          clipper: InvertedOvalClipper(config: widget.config.ovalConfig),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(
-              sigmaX: widget.config.ovalConfig.blurSigma,
-              sigmaY: widget.config.ovalConfig.blurSigma,
+        // Frosted surroundings outside the oval (decorative — hidden from a11y).
+        ExcludeSemantics(
+          child: ClipPath(
+            clipper: InvertedOvalClipper(config: widget.config.ovalConfig),
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(
+                sigmaX: widget.config.ovalConfig.blurSigma,
+                sigmaY: widget.config.ovalConfig.blurSigma,
+              ),
+              child: const SizedBox.expand(),
             ),
-            child: const SizedBox.expand(),
           ),
         ),
         // Scrim + animated progress ring (repaints itself off the controller).
-        CustomPaint(
-          size: Size.infinite,
-          painter: OvalOverlayPainter(
-            progress: _ringController,
-            overlayColor: widget.config.overlayColor,
-            progressColor: widget.config.progressColor,
-            config: widget.config.ovalConfig,
+        // A single semantics node carries progress; the painter is decorative.
+        LivelynessProgressSemantics(
+          config: widget.config.semanticsConfig,
+          done: _steps.where((s) => s.isCompleted).length,
+          total: _steps.length,
+          child: CustomPaint(
+            size: Size.infinite,
+            painter: OvalOverlayPainter(
+              progress: _ringController,
+              overlayColor: widget.config.overlayColor,
+              progressColor: widget.config.progressColor,
+              config: widget.config.ovalConfig,
+            ),
           ),
         ),
         if (_showCheck) _buildCheck(),
@@ -719,16 +761,22 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
   }
 
   Widget _buildCheck() {
-    return Center(
-      child: ZoomIn(
-        duration: const Duration(milliseconds: 250),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: widget.config.progressColor,
-            shape: BoxShape.circle,
+    // Decorative: the haptic, progress value and next live-region title (or the
+    // "verification complete" announcement) already convey this to screen
+    // readers, so labelling the icon would double-announce.
+    return ExcludeSemantics(
+      child: Center(
+        child: ZoomIn(
+          duration: const Duration(milliseconds: 250),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: widget.config.progressColor,
+              shape: BoxShape.circle,
+            ),
+            child:
+                const Icon(Icons.check_rounded, color: Colors.white, size: 48),
           ),
-          child: const Icon(Icons.check_rounded, color: Colors.white, size: 48),
         ),
       ),
     );
@@ -777,14 +825,9 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
                         color: style.iconColor, size: 26),
                     const SizedBox(width: 14),
                     Flexible(
-                      // Announce step changes to screen readers.
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          step.title,
-                          textAlign: TextAlign.center,
-                          style: style.textStyle,
-                        ),
+                      child: LivelynessStepTitle(
+                        title: step.title,
+                        style: style.textStyle,
                       ),
                     ),
                   ],
@@ -804,18 +847,10 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).padding.bottom + 120,
         ),
-        child: Semantics(
-          button: true,
-          label: 'Capture photo',
-          child: MaterialButton(
-            onPressed: () => _takePicture(didCaptureAutomatically: false),
-            color: widget.config.captureButtonColor ??
-                Theme.of(context).primaryColor,
-            textColor: Colors.white,
-            padding: const EdgeInsets.all(18),
-            shape: const CircleBorder(),
-            child: const Icon(Icons.camera_alt, size: 26),
-          ),
+        child: LivelynessCaptureButton(
+          label: widget.config.semanticsConfig.captureLabel,
+          color: widget.config.captureButtonColor,
+          onPressed: () => _takePicture(didCaptureAutomatically: false),
         ),
       ),
     );
@@ -836,12 +871,14 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
 }
 
 /// Small frosted-glass circular icon button used for the close action.
-class _GlassCircleButton extends StatelessWidget {
+@visibleForTesting
+class GlassCircleButton extends StatelessWidget {
   final IconData icon;
   final String semanticLabel;
   final VoidCallback onTap;
 
-  const _GlassCircleButton({
+  const GlassCircleButton({
+    super.key,
     required this.icon,
     required this.semanticLabel,
     required this.onTap,
@@ -854,6 +891,9 @@ class _GlassCircleButton extends StatelessWidget {
       label: semanticLabel,
       child: Tooltip(
         message: semanticLabel,
+        // The Semantics above already labels this as a button; let the tooltip
+        // stay visual-only so the label is not announced twice.
+        excludeFromSemantics: true,
         child: ClipOval(
           child: BackdropFilter(
             filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
@@ -875,6 +915,92 @@ class _GlassCircleButton extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Wraps the decorative oval/progress-ring painter in a single semantics node
+/// that reports liveness progress (label + "done of total" value) to screen
+/// readers. The [child] painter itself is excluded from the semantics tree.
+@visibleForTesting
+class LivelynessProgressSemantics extends StatelessWidget {
+  final LivelynessSemanticsConfig config;
+  final int done;
+  final int total;
+  final Widget child;
+
+  const LivelynessProgressSemantics({
+    super.key,
+    required this.config,
+    required this.done,
+    required this.total,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: config.progressLabel,
+      value: config.progressValueFor(done, total),
+      child: ExcludeSemantics(child: child),
+    );
+  }
+}
+
+/// The step-instruction title, marked as a live region so screen readers
+/// re-announce it whenever the current step changes.
+@visibleForTesting
+class LivelynessStepTitle extends StatelessWidget {
+  final String title;
+  final TextStyle style;
+
+  const LivelynessStepTitle({
+    super.key,
+    required this.title,
+    required this.style,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: Text(
+        title,
+        textAlign: TextAlign.center,
+        style: style,
+      ),
+    );
+  }
+}
+
+/// Circular manual-capture button shown after timeout, exposed as an
+/// accessible button with a configurable label.
+@visibleForTesting
+class LivelynessCaptureButton extends StatelessWidget {
+  final String label;
+  final Color? color;
+  final VoidCallback onPressed;
+
+  const LivelynessCaptureButton({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: MaterialButton(
+        onPressed: onPressed,
+        color: color ?? Theme.of(context).primaryColor,
+        textColor: Colors.white,
+        padding: const EdgeInsets.all(18),
+        shape: const CircleBorder(),
+        child: const Icon(Icons.camera_alt, size: 26),
       ),
     );
   }

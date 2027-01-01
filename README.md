@@ -18,6 +18,8 @@
   - [CameraConfig](#cameraconfig)
   - [StepCardStyle](#stepcardstyle)
   - [InfoScreenConfig](#infoscreenconfig)
+  - [LivelynessSemanticsConfig](#livelynesssemanticsconfig)
+- [Accessibility](#accessibility)
 - [Privacy & Biometric Data](#privacy--biometric-data)
 - [Documentation](#documentation)
 - [Contributors](#contributors)
@@ -140,6 +142,7 @@ The main configuration object passed to `LivelynessDetection.detect()`.
 | `stepCardStyle` | `StepCardStyle?` | `null` | Styling for the step instruction card. |
 | `ovalConfig` | `OvalConfig?` | `null` | Shape and size of the face oval guide. |
 | `cameraConfig` | `CameraConfig?` | `null` | Camera resolution, lens, and FPS. |
+| `semanticsConfig` | `LivelynessSemanticsConfig` | `const LivelynessSemanticsConfig()` | Screen-reader labels/announcements and haptics. See [Accessibility](#accessibility). |
 | `infoScreenConfig` | `InfoScreenConfig?` | `null` | Content for the info screen (when `startWithInfoScreen` is `true`). |
 | `routeBuilder` | `Route Function(Widget)?` | `null` | Custom route transition. Uses `MaterialPageRoute` when `null`. |
 
@@ -259,6 +262,46 @@ Shown when `startWithInfoScreen: true`. Lets you display preparation instruction
 | `buttonGradient` | `Gradient?` | Button gradient. |
 | `lottieAsset` | `String?` | Lottie animation asset path. |
 | `lottieFromPackage` | `bool?` | Whether the Lottie asset is from a package. |
+
+### LivelynessSemanticsConfig
+
+Screen-reader labels, live announcements and haptics. A bare
+`const LivelynessSemanticsConfig()` gives an accessible flow with English
+defaults; override any field to localise or opt out.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `closeLabel` | `String` | `'Close liveness check'` | Semantics label for the close button. |
+| `captureLabel` | `String` | `'Capture photo'` | Semantics label for the manual capture button. |
+| `progressLabel` | `String` | `'Liveness progress'` | Semantics label for the oval/progress node. |
+| `progressValue` | `String Function(int done, int total)?` | `null` | Builds the spoken progress value. Defaults to `"$done of $total"`. |
+| `verificationCompleteAnnouncement` | `String` | `'Liveness verification complete'` | Announced when all steps pass. |
+| `faceLostAnnouncement` | `String` | `'Face not detected. …'` | Announced once when a detected face is lost. |
+| `timeoutAnnouncement` | `String` | `'Liveness detection timed out.'` | Announced on timeout (no manual fallback). |
+| `captureAvailableAnnouncement` | `String` | `'Capture button available. …'` | Announced when the manual-capture fallback appears. |
+| `announce` | `bool` | `true` | Emit live announcements to screen readers. |
+| `hapticOnStepComplete` | `bool` | `true` | Fire a medium-impact haptic on step completion. |
+
+## Accessibility
+
+The detection screen supports VoiceOver (iOS) and TalkBack (Android) out of the
+box:
+
+- The close and manual-capture controls are exposed as labelled buttons with a
+  minimum 48x48 tap target.
+- The current step instruction is a live region, so screen readers re-announce
+  it whenever the challenge changes.
+- The oval/progress ring reports a single `progressLabel` + `"done of total"`
+  value; decorative blur, the face-mesh overlay and the success check icon are
+  hidden from the semantics tree.
+- State transitions are announced (verification complete, face lost, timeout,
+  capture available) and a haptic fires on each completed step. Per-step
+  completion is conveyed by the next step's live-region title plus the haptic,
+  so there is no separate "step completed" announcement.
+
+All labels, announcements and the progress-value text are configurable via
+[`LivelynessSemanticsConfig`](#livelynesssemanticsconfig); set `announce: false`
+or `hapticOnStepComplete: false` to opt out.
 
 ## Privacy & Biometric Data
 

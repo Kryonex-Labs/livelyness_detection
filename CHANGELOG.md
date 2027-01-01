@@ -3,6 +3,9 @@
 ### Added
 
 - `DetectionConfig.shuffleSteps` (default `false`): shuffles step order once per `detect()` call. UX friction, not replay defence.
+- Accessibility (VoiceOver/TalkBack) support on the detection screen: labelled close/capture buttons (48x48 tap target), live-region step instructions, a single progress semantics node (label + "done of total" value), and spoken announcements for verification complete, face lost, timeout and capture-available (per-step completion is conveyed by the live-region step title + haptic).
+- Haptic feedback on each completed step.
+- New `LivelynessSemanticsConfig` (wired via `DetectionConfig.semanticsConfig`) to customise/localise all accessibility labels and announcements, override the progress-value text, and toggle announcements (`announce`) and haptics (`hapticOnStepComplete`).
 
 ### Docs
 
