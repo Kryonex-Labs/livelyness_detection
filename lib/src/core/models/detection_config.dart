@@ -116,6 +116,9 @@ class DetectionConfig {
   /// on. Advisory only — not anti-spoofing, see [MotionHeuristicConfig].
   final MotionHeuristicConfig motionHeuristicConfig;
 
+  /// Accessibility (screen-reader labels/announcements + haptics) tunables.
+  final LivelynessSemanticsConfig semanticsConfig;
+
   /// Called after a step is marked complete, with the completed step, the
   /// number of steps completed so far and the total step count.
   final void Function(LivelynessStep step, int completedCount, int totalSteps)?
@@ -167,6 +170,7 @@ class DetectionConfig {
     this.ovalConfig = const OvalConfig(),
     this.cameraConfig = const CameraConfig(),
     MotionHeuristicConfig? motionHeuristicConfig,
+    this.semanticsConfig = const LivelynessSemanticsConfig(),
     this.onStepCompleted,
     this.onFaceDetected,
     this.onTimeout,

@@ -20,19 +20,22 @@ class FaceVerticesOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: FaceDetectorPainter(
-          face,
-          imageSize,
-          rotation,
-          lineColor: config.contourLineColor,
-          dotColor: config.contourDotColor,
-          lineWidth: config.contourLineWidth,
-          dotRadius: config.contourDotRadius,
-          displayLines: config.displayLines,
-          displayDots: config.displayDots,
+    // Decorative debug overlay — hidden from the semantics tree.
+    return ExcludeSemantics(
+      child: IgnorePointer(
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: FaceDetectorPainter(
+            face,
+            imageSize,
+            rotation,
+            lineColor: config.contourLineColor,
+            dotColor: config.contourDotColor,
+            lineWidth: config.contourLineWidth,
+            dotRadius: config.contourDotRadius,
+            displayLines: config.displayLines,
+            displayDots: config.displayDots,
+          ),
         ),
       ),
     );

@@ -8,3 +8,4 @@ export 'livelyness_step_item.dart';
 export 'oval_config.dart';
 export 'motion_heuristic_config.dart';
 export 'motion_heuristic_result.dart';
+export 'semantics_config.dart';
