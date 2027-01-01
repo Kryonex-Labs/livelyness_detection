@@ -101,6 +101,9 @@ class DetectionConfig {
   /// Camera resolution, lens and detection-rate tunables.
   final CameraConfig cameraConfig;
 
+  /// Accessibility (screen-reader labels/announcements + haptics) tunables.
+  final LivelynessSemanticsConfig semanticsConfig;
+
   /// Called after a step is marked complete, with the completed step, the
   /// number of steps completed so far and the total step count.
   final void Function(LivelynessStep step, int completedCount, int totalSteps)?
@@ -150,6 +153,7 @@ class DetectionConfig {
     this.infoScreenConfig = const InfoScreenConfig(),
     this.ovalConfig = const OvalConfig(),
     this.cameraConfig = const CameraConfig(),
+    this.semanticsConfig = const LivelynessSemanticsConfig(),
     this.onStepCompleted,
     this.onFaceDetected,
     this.onTimeout,

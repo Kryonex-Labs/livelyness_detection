@@ -6,3 +6,4 @@ export 'detection_threshold.dart';
 export 'info_screen_config.dart';
 export 'livelyness_step_item.dart';
 export 'oval_config.dart';
+export 'semantics_config.dart';
