@@ -14,6 +14,14 @@
 - **Client-side and unauthenticated.** `PadResult` is produced on-device and is not signed or attested. Do **not** treat it as server-side proof of liveness; the server / downstream must independently re-verify the capture.
 - Phase 1 detects flat printed photos only. Screen replays and 3D masks are out of scope (planned for a later TFLite-based phase).
 
+### Docs
+
+- README: replaced overclaiming intro with an honest description (on-device active challenge-response; no texture/depth/passive PAD) and added a "not certified anti-spoofing" callout.
+- Added `docs/security-and-anti-spoofing.md`, `docs/privacy-and-consent.md` and `docs/server-side-verification.md`; linked from README and `docs/README.md`.
+- Privacy section: clarified that the package's Dart code makes no network calls and that native dependencies are not audited here.
+- Corrected the `allowAfterMaxSec` and `didCaptureAutomatically` descriptions (manual capture fallback after timeout).
+- `docs/detection-flow.md` and `docs/README.md`: removed references to the V1/V2 screens removed in 2.0.0.
+
 ## 2.0.1
 
 ### Docs
