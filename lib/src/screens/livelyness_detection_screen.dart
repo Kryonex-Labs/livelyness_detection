@@ -98,6 +98,7 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
     // config does not start pre-completed.
     _steps =
         widget.config.steps.map((s) => s.copyWith(isCompleted: false)).toList();
+    if (widget.config.shuffleSteps) _steps.shuffle();
     _isInfoStepCompleted = !widget.config.startWithInfoScreen;
     _faceDetector = FaceDetector(
       options: FaceDetectorOptions(

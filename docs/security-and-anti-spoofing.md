@@ -4,7 +4,7 @@ This package runs an active challenge-response liveness check on the device. It 
 
 ## What it does
 
-- Asks the user to complete the `LivelynessStep`s you configure, one at a time in the order you give them: `blink`, `turnLeft`, `turnRight`, `smile` (`lib/src/core/enums/livelyness_step.dart`).
+- Asks the user to complete the `LivelynessStep`s you configure, one at a time in the order you give them (unless `shuffleSteps` is set): `blink`, `turnLeft`, `turnRight`, `smile` (`lib/src/core/enums/livelyness_step.dart`).
 - Decides each step from ML Kit face-detection output (eye-open probability, head yaw, smile probability) in `_detect()` (`lib/src/screens/livelyness_detection_screen.dart`).
 - Resets all steps if the face is lost for a frame.
 - Captures a selfie JPEG once every step has passed, and returns it with `completedSteps` and `didCaptureAutomatically`.
@@ -37,6 +37,8 @@ This package runs an active challenge-response liveness check on the device. It 
 ## Randomising steps
 
 You choose the step list. Randomising it on the client makes a casual replay slightly harder, but an attacker who controls the client can read the list or record every variant. It is friction, not replay defence. Real replay resistance needs a challenge issued by the server, see [server-side-verification.md](server-side-verification.md).
+
+The `DetectionConfig.shuffleSteps` flag does this client-side shuffle (default `false`); it carries the same caveat.
 
 ## Motion heuristic (#41)
 

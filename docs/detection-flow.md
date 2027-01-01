@@ -28,7 +28,7 @@ sometimes suggesting one.
 
 ## Per-step decision
 
-Steps are checked one at a time, in the order given in `DetectionConfig.steps`. Defaults apply
+Steps are checked one at a time, in the order given in `DetectionConfig.steps` (unless `shuffleSteps` is set). Defaults apply
 when no matching `DetectionThreshold` is passed.
 
 | Step | Passes when (default) |
