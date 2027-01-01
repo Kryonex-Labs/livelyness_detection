@@ -43,6 +43,10 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
   // Per-screen detector; closed in dispose() to avoid a native leak.
   late final FaceDetector _faceDetector;
 
+  // Per-session motion heuristic analyzer; null when the heuristic is disabled
+  // (the default). Holds only extracted scalar signals, never a Face reference.
+  late final MotionHeuristicAnalyzer? _motionHeuristicAnalyzer;
+
   bool _isBusy = false;
   bool _didCloseEyes = false;
   bool _isTakingPicture = false;
@@ -70,6 +74,10 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
   Timer? _timerToDetectFace;
   bool _isCaptureButtonVisible = false;
 
+  // Transient message shown when a capture is blocked by the motion heuristic;
+  // null when nothing to show. Auto-cleared by _blockMessageTimer.
+  String? _blockMessage;
+  Timer? _blockMessageTimer;
   // Whether a face was detected on the previous processed frame. Used to emit
   // the face-lost announcement once per present->absent transition instead of
   // every frame.
@@ -117,6 +125,9 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
         performanceMode: FaceDetectorMode.accurate,
       ),
     );
+    _motionHeuristicAnalyzer = widget.config.motionHeuristicConfig.enabled
+        ? MotionHeuristicAnalyzer(widget.config.motionHeuristicConfig)
+        : null;
     _ringController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -132,6 +143,8 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
     WidgetsBinding.instance.removeObserver(this);
     _timerToDetectFace?.cancel();
     _timerToDetectFace = null;
+    _blockMessageTimer?.cancel();
+    _blockMessageTimer = null;
     final controller = _cameraController;
     _cameraController = null;
     if (controller != null) unawaited(_disposeController(controller));
@@ -380,10 +393,16 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
         if (widget.config.showFacialVertices) {
           _faceNotifier.value = (firstFace, metadata.size, metadata.rotation);
         }
+        // Feed the motion heuristic analyzer the frame's scalar signals. The
+        // buffer is a sliding ring, so we keep feeding past window-full to
+        // keep the verdict anchored to the latest frames. Only extracted
+        // doubles are retained, never the Face.
+        _motionHeuristicAnalyzer?.addSample(firstFace);
         final LivelynessStep currentStep = _steps[_currentIndex].step;
         _detect(face: firstFace, step: currentStep);
       } else {
         if (widget.config.showFacialVertices) _faceNotifier.value = null;
+        _motionHeuristicAnalyzer?.reset();
         // Defer the face-lost announcement (and the _faceVisible flip) until a
         // reset can actually run: mid-transition/capture/completion _resetSteps
         // no-ops, so announcing "face lost" then would be misleading. Leaving
@@ -525,6 +544,22 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
     }
   }
 
+  /// Shows a transient block message (reusing the frosted step-card styling)
+  /// and announces it to screen readers. Auto-clears after a few seconds.
+  void _showBlockMessage(String message) {
+    if (!mounted) return;
+    // An empty blockMessage must not blank the banner — fall back to the
+    // default so the blocked retry is never silent.
+    final text =
+        message.isEmpty ? MotionHeuristicConfig.defaultBlockMessage : message;
+    _announce(text);
+    setState(() => _blockMessage = text);
+    _blockMessageTimer?.cancel();
+    _blockMessageTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _blockMessage = null);
+    });
+  }
+
   //* MARK: - Capture
   //? =========================================================
   void _takePicture({required bool didCaptureAutomatically}) async {
@@ -537,6 +572,31 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
     // racing the capture must not shrink what we report back.
     final List<LivelynessStep> completedSnapshot =
         _steps.where((s) => s.isCompleted).map((s) => s.step).toList();
+    // Motion heuristic gate (advisory, opt-in — not anti-spoofing). Compute the
+    // verdict (inconclusive if the window never filled), notify the caller, and
+    // block the capture only when the caller opted into blocking.
+    MotionHeuristicResult? motionHeuristicResult;
+    final analyzer = _motionHeuristicAnalyzer;
+    if (analyzer != null) {
+      // computeVerdict() already returns `inconclusive` before the window fills.
+      motionHeuristicResult = analyzer.computeVerdict();
+      final cfg = widget.config.motionHeuristicConfig;
+      final onMotionHeuristicResult = cfg.onMotionHeuristicResult;
+      final MotionHeuristicResult result = motionHeuristicResult;
+      if (onMotionHeuristicResult != null) {
+        _safeInvoke(
+            'onMotionHeuristicResult', () => onMotionHeuristicResult(result));
+      }
+      if (shouldBlock(motionHeuristicResult.verdict, cfg)) {
+        // Suspected still image (or a blocked inconclusive): reset the flow and
+        // keep the feed running so the user can retry. Do NOT capture. Surface
+        // why, both visually and to screen readers, so the retry isn't silent.
+        _showBlockMessage(cfg.blockMessage);
+        _resetSteps();
+        analyzer.reset();
+        return;
+      }
+    }
     setState(() => _isTakingPicture = true);
     try {
       if (controller.value.isStreamingImages) {
@@ -555,6 +615,7 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
         imgToReturn: clickedImage,
         didCaptureAutomatically: didCaptureAutomatically,
         completedSteps: completedSnapshot,
+        motionHeuristicResult: motionHeuristicResult,
       );
     } on CameraException catch (_) {
       _captureRetries++;
@@ -583,6 +644,7 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
     XFile? imgToReturn,
     bool? didCaptureAutomatically,
     List<LivelynessStep>? completedSteps,
+    MotionHeuristicResult? motionHeuristicResult,
   }) {
     if (_isCompleted) {
       // Flow already finished (close button / timeout) while a takePicture was
@@ -606,6 +668,7 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
             didCaptureAutomatically: didCaptureAutomatically,
             completedSteps: completedSteps ??
                 _steps.where((s) => s.isCompleted).map((s) => s.step).toList(),
+            motionHeuristicResult: motionHeuristicResult,
           );
     // onComplete runs guarded so a throw from the consumer can never stop the
     // route from popping (which would leave the screen stuck and detect() hung).
@@ -713,6 +776,7 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
         ),
         if (_showCheck) _buildCheck(),
         _buildStepCard(),
+        if (_blockMessage != null) _buildBlockBanner(_blockMessage!),
         if (_isCaptureButtonVisible) _buildCaptureButton(),
       ],
     );
@@ -832,6 +896,52 @@ class _LivelynessDetectionScreenState extends State<LivelynessDetectionScreen>
                     ),
                   ],
                 ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Frosted banner (reuses the step-card styling) shown above the step card
+  /// when a capture is blocked by the motion heuristic. [_showBlockMessage]
+  /// handles the screen-reader announcement; this banner is visual only — no
+  /// live region here, otherwise the message is announced twice.
+  Widget _buildBlockBanner(String message) {
+    final style = widget.config.stepCardStyle;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 24,
+          right: 24,
+          bottom: MediaQuery.of(context).padding.bottom + 104,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(style.borderRadius),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+              decoration: BoxDecoration(
+                color: style.backgroundColor,
+                borderRadius: BorderRadius.circular(style.borderRadius),
+                border: Border.all(color: style.borderColor),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.info_outline, color: style.iconColor, size: 26),
+                  const SizedBox(width: 14),
+                  Flexible(
+                    child: Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: style.textStyle,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

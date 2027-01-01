@@ -111,6 +111,11 @@ class DetectionConfig {
   /// Camera resolution, lens and detection-rate tunables.
   final CameraConfig cameraConfig;
 
+  /// Opt-in motion heuristic tunables. Disabled by default; set
+  /// `motionHeuristicConfig: MotionHeuristicConfig(enabled: true)` to turn it
+  /// on. Advisory only — not anti-spoofing, see [MotionHeuristicConfig].
+  final MotionHeuristicConfig motionHeuristicConfig;
+
   /// Accessibility (screen-reader labels/announcements + haptics) tunables.
   final LivelynessSemanticsConfig semanticsConfig;
 
@@ -164,13 +169,15 @@ class DetectionConfig {
     this.infoScreenConfig = const InfoScreenConfig(),
     this.ovalConfig = const OvalConfig(),
     this.cameraConfig = const CameraConfig(),
+    MotionHeuristicConfig? motionHeuristicConfig,
     this.semanticsConfig = const LivelynessSemanticsConfig(),
     this.onStepCompleted,
     this.onFaceDetected,
     this.onTimeout,
     this.onComplete,
     this.routeBuilder,
-  }) {
+  }) : motionHeuristicConfig =
+            motionHeuristicConfig ?? MotionHeuristicConfig() {
     // Runtime guards (asserts are stripped in release builds).
     if (steps.isEmpty) {
       throw ArgumentError.value(

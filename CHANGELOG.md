@@ -1,4 +1,19 @@
-## Unreleased
+## 2.1.0
+
+### New features
+
+- **Opt-in motion heuristic** (advisory — **not** anti-spoofing / PAD): tells apart a moving face from a completely still one. Over a sliding frame window it measures the involuntary micro-movement a real, moving face has — head euler X/Y drift, eye-open-probability jitter and bounding-box wobble — and flags a near-zero-variance face as a suspected still image. Uses existing ML Kit signals only; **zero new dependencies**, no TFLite, no platform channels. **Disabled by default.**
+- **`MotionHeuristicConfig`**: `enabled` (default `false`), window size (default 45 frames ≈ 1.5s at 30fps), per-signal variance thresholds, how many signals must pass (default 3 of 4), `blockOnStill` (default `false`), `blockOnInconclusive` (default `false`), a configurable `blockMessage` (English default) and an `onMotionHeuristicResult` callback. Wired into `DetectionConfig.motionHeuristicConfig`.
+- **`MotionHeuristicResult`** + **`MotionHeuristicVerdict`** (`motion` / `still` / `inconclusive`): verdict plus signal values, readable on the object or via `toDetailedMap()`; do not log or persist unencrypted (behavioural biometrics). Attached to `CapturedImage.motionHeuristicResult` when enabled.
+- When a block fires, the screen shows `blockMessage` (reusing the existing step-card UI) and announces it to screen readers, then lets the user retry.
+- Privacy: the analyzer stores only extracted scalar doubles, never the biometric `Face` object. `MotionHeuristicResult.toString()` and `CapturedImage.toString()` print only the verdict — the raw variance signals are behavioral biometrics and are kept out of logs.
+
+### Limitations — read before relying on the motion heuristic
+
+- **Opt-in and non-blocking by default.** It is off unless `enabled: true`, and even then never rejects a capture unless you set `blockOnStill` / `blockOnInconclusive`.
+- **Catches only a still, flat, non-moving image.** A hand-held photo, a screen/video replay, a deepfake and a printed/3D mask all move enough to pass it. It is **not a security gate**.
+- **Inconclusive before the window fills.** Capturing before the analysis window is full yields `inconclusive`, which passes by default; signals the device never supplies are excluded rather than counted as failures.
+- **Client-side and unauthenticated.** `MotionHeuristicResult` is produced on-device and is not signed or attested. Do **not** treat it as server-side proof of liveness; the server / downstream must independently re-verify the capture.
 
 ### Added
 
