@@ -1,35 +1,37 @@
 import 'package:livelyness_detection/index.dart';
 
-/// Tunables for Phase 1 passive anti-spoofing (PAD).
+/// Tunables for the opt-in motion heuristic.
 ///
-/// PAD watches the involuntary micro-movements every real face has (tiny head
-/// drift, eye-open jitter, bounding-box wobble) across a sliding window of
-/// frames. A flat printed photo held in front of the camera shows near-zero
-/// variance and is flagged as a spoof.
+/// This is an advisory motion check, **not** presentation attack detection
+/// (PAD) and **not** anti-spoofing. It watches the involuntary micro-movements
+/// a real, moving face has (tiny head drift, eye-open jitter, bounding-box
+/// wobble) across a sliding window of frames. Only a perfectly still, flat,
+/// non-moving image shows near-zero variance and is flagged as a suspected
+/// still image.
 ///
-/// Every default reproduces sensible behaviour, so passing a bare
-/// `PadConfig()` enables PAD with balanced thresholds.
+/// ## What it does NOT do — read before relying on this
 ///
-/// ## Security model — read before relying on this
+/// It catches **only** a still, flat, non-moving image held steady in front of
+/// the camera. It does **not** catch:
 ///
-/// PAD **fails open by default**: an `inconclusive` verdict (window never
-/// filled) passes capture unless [blockOnInconclusive] is set to `true`.
+/// - a hand-held photo (the hand's own jitter passes it),
+/// - a screen / video replay,
+/// - a deepfake,
+/// - a printed or 3D mask.
 ///
-/// Phase 1 only catches **flat, still** printed photos. A hand-held printed
-/// photo introduces enough jitter to pass this heuristic — the hand-motion
-/// bypass is a known limitation. PAD is therefore **not a standalone security
-/// gate**.
+/// It is therefore **not a security gate** and must never be treated as one.
 ///
-/// A spoofer who suppresses ML Kit head-angle or eye data (e.g. by partially
-/// occluding the face) forces an `inconclusive` verdict, which with the
-/// default [blockOnInconclusive] = `false` passes capture silently. For
-/// high-assurance use cases, set `blockOnInconclusive: true`.
+/// **Disabled by default.** Pass `MotionHeuristicConfig(enabled: true)` to turn
+/// it on. When enabled it still **fails open by default**: a `still` verdict
+/// only blocks capture when [blockOnStill] is set, and an `inconclusive`
+/// verdict only blocks when [blockOnInconclusive] is set. Nothing is
+/// auto-rejected unless you opt in.
 ///
-/// The resulting [PadResult] is produced **client-side and is unauthenticated**.
-/// It must not be treated as server-side proof of liveness; the server /
-/// downstream must independently re-verify the capture.
-class PadConfig extends Equatable {
-  /// Enable passive anti-spoofing analysis. Default: `true`.
+/// The resulting [MotionHeuristicResult] is produced **client-side and is
+/// unauthenticated**. It must not be treated as server-side proof of liveness;
+/// the server / downstream must independently re-verify the capture.
+class MotionHeuristicConfig extends Equatable {
+  /// Enable the motion heuristic. Default: `false` (opt-in).
   final bool enabled;
 
   /// Number of frames to collect before computing a verdict. Default: `45`.
@@ -50,13 +52,13 @@ class PadConfig extends Equatable {
   /// pixels. Default: `1.5`.
   final double minBboxJitter;
 
-  /// How many of the 4 signals must pass for a `live` verdict. Default: `3`.
+  /// How many of the 4 signals must pass for a `motion` verdict. Default: `3`.
   final int minPassingSignals;
 
-  /// Block capture on a `spoof` verdict. Default: `true`.
-  /// When `false`, capture proceeds and the [PadResult] is attached to the
-  /// [CapturedImage] for the caller to inspect.
-  final bool blockOnSpoof;
+  /// Block capture on a `still` (suspected still image) verdict. Default:
+  /// `false` — capture proceeds and the [MotionHeuristicResult] is attached to
+  /// the [CapturedImage] for the caller to inspect. Set `true` to reject.
+  final bool blockOnStill;
 
   /// Block capture on an `inconclusive` verdict (the window never filled, so no
   /// decision could be made). Default: `false`.
@@ -66,31 +68,43 @@ class PadConfig extends Equatable {
   /// posture where a face that never produced enough frames is blocked.
   final bool blockOnInconclusive;
 
-  /// Called with the PAD result as soon as a verdict is reached.
+  /// Default English text for [blockMessage].
+  static const String defaultBlockMessage =
+      "Keep your face in frame and move naturally, then try again.";
+
+  /// Message shown to the user (and announced to screen readers) when a capture
+  /// is blocked by [blockOnStill] / [blockOnInconclusive]. English by default.
+  final String blockMessage;
+
+  /// Called with the motion heuristic result on every capture attempt —
+  /// including blocked ones — so it can fire multiple times per session (each
+  /// blocked attempt resets the flow and lets the user retry, firing again).
   ///
-  /// The [PadResult] contains raw variance signals (behavioral biometrics).
+  /// The [MotionHeuristicResult] contains raw variance signals (behavioral biometrics).
   /// Do not log, persist, or transmit the result unencrypted. Use
-  /// [PadResult.toMap] (verdict-only) for safe serialization, or
-  /// [PadResult.toDetailedMap] when you accept the privacy implications.
+  /// [MotionHeuristicResult.toMap] (verdict-only) for safe serialization, or
+  /// [MotionHeuristicResult.toDetailedMap] when you accept the privacy implications.
   ///
   /// Not serialized (excluded from [toMap]/[fromMap]) and excluded from
   /// equality, matching how the detection callbacks are handled elsewhere.
-  final void Function(PadResult result)? onPadResult;
+  final void Function(MotionHeuristicResult result)? onMotionHeuristicResult;
 
   // Not const: the body validates in release too (asserts are stripped, and a
-  // degenerate PAD config silently fails open — a security risk). Sibling leaf
-  // configs stay const; PadConfig is the one whose bad values cause real harm.
-  PadConfig({
-    this.enabled = true,
+  // degenerate config with bad thresholds could misbehave). Sibling leaf
+  // configs stay const; MotionHeuristicConfig is the one whose bad values
+  // warrant a runtime check.
+  MotionHeuristicConfig({
+    this.enabled = false,
     this.windowSize = 45,
     this.minHeadYVariance = 0.3,
     this.minHeadXVariance = 0.2,
     this.minEyeVariance = 0.02,
     this.minBboxJitter = 1.5,
     this.minPassingSignals = 3,
-    this.blockOnSpoof = true,
+    this.blockOnStill = false,
     this.blockOnInconclusive = false,
-    this.onPadResult,
+    this.blockMessage = defaultBlockMessage,
+    this.onMotionHeuristicResult,
   }) {
     if (windowSize <= 1) {
       throw ArgumentError.value(windowSize, 'windowSize', 'must be > 1');
@@ -108,7 +122,7 @@ class PadConfig extends Equatable {
     }
   }
 
-  PadConfig copyWith({
+  MotionHeuristicConfig copyWith({
     bool? enabled,
     int? windowSize,
     double? minHeadYVariance,
@@ -116,11 +130,12 @@ class PadConfig extends Equatable {
     double? minEyeVariance,
     double? minBboxJitter,
     int? minPassingSignals,
-    bool? blockOnSpoof,
+    bool? blockOnStill,
     bool? blockOnInconclusive,
-    void Function(PadResult result)? onPadResult,
+    String? blockMessage,
+    void Function(MotionHeuristicResult result)? onMotionHeuristicResult,
   }) {
-    return PadConfig(
+    return MotionHeuristicConfig(
       enabled: enabled ?? this.enabled,
       windowSize: windowSize ?? this.windowSize,
       minHeadYVariance: minHeadYVariance ?? this.minHeadYVariance,
@@ -128,9 +143,11 @@ class PadConfig extends Equatable {
       minEyeVariance: minEyeVariance ?? this.minEyeVariance,
       minBboxJitter: minBboxJitter ?? this.minBboxJitter,
       minPassingSignals: minPassingSignals ?? this.minPassingSignals,
-      blockOnSpoof: blockOnSpoof ?? this.blockOnSpoof,
+      blockOnStill: blockOnStill ?? this.blockOnStill,
       blockOnInconclusive: blockOnInconclusive ?? this.blockOnInconclusive,
-      onPadResult: onPadResult ?? this.onPadResult,
+      blockMessage: blockMessage ?? this.blockMessage,
+      onMotionHeuristicResult:
+          onMotionHeuristicResult ?? this.onMotionHeuristicResult,
     );
   }
 
@@ -144,8 +161,9 @@ class PadConfig extends Equatable {
       'minEyeVariance': minEyeVariance,
       'minBboxJitter': minBboxJitter,
       'minPassingSignals': minPassingSignals,
-      'blockOnSpoof': blockOnSpoof,
+      'blockOnStill': blockOnStill,
       'blockOnInconclusive': blockOnInconclusive,
+      'blockMessage': blockMessage,
     };
   }
 
@@ -153,27 +171,34 @@ class PadConfig extends Equatable {
   /// be restored from a map, so it stays `null`). Every value is type-checked
   /// with `is` before use so a malformed dynamic map cannot throw a TypeError;
   /// well-typed but out-of-range values are still rejected by the constructor.
-  factory PadConfig.fromMap(Map<String, dynamic> map) {
-    double d(Object? v, double fallback) => v is num ? v.toDouble() : fallback;
-    int i(Object? v, int fallback) => v is num ? v.toInt() : fallback;
+  factory MotionHeuristicConfig.fromMap(Map<String, dynamic> map) {
+    // Non-finite (NaN / infinity) doubles fall back to the default: NaN slips
+    // past the constructor's `< 0` guard and infinity is a nonsense threshold.
+    double d(Object? v, double fallback) =>
+        v is num && v.toDouble().isFinite ? v.toDouble() : fallback;
+    int i(Object? v, int fallback) =>
+        v is num && v.toDouble().isFinite ? v.toInt() : fallback;
     bool b(Object? v, bool fallback) => v is bool ? v : fallback;
-    return PadConfig(
-      enabled: b(map['enabled'], true),
+    return MotionHeuristicConfig(
+      enabled: b(map['enabled'], false),
       windowSize: i(map['windowSize'], 45),
       minHeadYVariance: d(map['minHeadYVariance'], 0.3),
       minHeadXVariance: d(map['minHeadXVariance'], 0.2),
       minEyeVariance: d(map['minEyeVariance'], 0.02),
       minBboxJitter: d(map['minBboxJitter'], 1.5),
       minPassingSignals: i(map['minPassingSignals'], 3),
-      blockOnSpoof: b(map['blockOnSpoof'], true),
+      blockOnStill: b(map['blockOnStill'], false),
       blockOnInconclusive: b(map['blockOnInconclusive'], false),
+      blockMessage: map['blockMessage'] is String
+          ? map['blockMessage'] as String
+          : defaultBlockMessage,
     );
   }
 
   String toJson() => json.encode(toMap());
 
-  factory PadConfig.fromJson(String source) =>
-      PadConfig.fromMap(json.decode(source));
+  factory MotionHeuristicConfig.fromJson(String source) =>
+      MotionHeuristicConfig.fromMap(json.decode(source));
 
   /// The callback is excluded: closures are not reliably comparable.
   @override
@@ -185,14 +210,16 @@ class PadConfig extends Equatable {
         minEyeVariance,
         minBboxJitter,
         minPassingSignals,
-        blockOnSpoof,
+        blockOnStill,
         blockOnInconclusive,
+        blockMessage,
       ];
 
   @override
-  String toString() => 'PadConfig(enabled: $enabled, windowSize: $windowSize, '
+  String toString() =>
+      'MotionHeuristicConfig(enabled: $enabled, windowSize: $windowSize, '
       'minHeadYVariance: $minHeadYVariance, minHeadXVariance: $minHeadXVariance, '
       'minEyeVariance: $minEyeVariance, minBboxJitter: $minBboxJitter, '
-      'minPassingSignals: $minPassingSignals, blockOnSpoof: $blockOnSpoof, '
-      'blockOnInconclusive: $blockOnInconclusive)';
+      'minPassingSignals: $minPassingSignals, blockOnStill: $blockOnStill, '
+      'blockOnInconclusive: $blockOnInconclusive, blockMessage: $blockMessage)';
 }

@@ -1,24 +1,30 @@
 import 'package:livelyness_detection/index.dart';
 
-/// Phase 1 heuristic passive anti-spoofing analyzer.
+/// Opt-in motion heuristic analyzer.
+///
+/// This is an advisory motion check, **not** presentation attack detection
+/// (PAD) and **not** anti-spoofing. It only tells apart a face that is moving
+/// from one that is completely still and flat. A still, flat, non-moving image
+/// held perfectly steady in front of the camera is all it can catch. A
+/// hand-held photo, a screen replay, a deepfake or a mask all move enough to
+/// pass it — it does not detect any of those.
 ///
 /// Instantiated once per detection session. Each frame, [addSample] extracts a
 /// handful of scalar signals from the detected [Face] and pushes them into
 /// fixed-size ring buffers. Once [windowSize] frames are collected ([isReady]),
 /// [computeVerdict] measures how much each signal varied over the CURRENT
-/// window: a real face always has involuntary micro-movement, a flat printed
-/// photo does not.
+/// window: a real, moving face has involuntary micro-movement, a perfectly
+/// still flat image does not.
 ///
 /// The buffers are a TRUE sliding ring: once full, each new sample overwrites
 /// the oldest, so the verdict always reflects the most recent ~[windowSize]
 /// frames (≈1.5s at 30fps). The verdict is recomputed on every
-/// [computeVerdict] call (never cached), which closes the "pass the window then
-/// swap in a photo" gap — the swap shifts into the window and is caught.
+/// [computeVerdict] call (never cached).
 ///
 /// Privacy: only extracted doubles are retained. The [Face] object (biometric,
 /// GDPR Art. 9 / HIPAA) is never stored past the [addSample] call.
-class PassiveSpoofAnalyzer {
-  final PadConfig config;
+class MotionHeuristicAnalyzer {
+  final MotionHeuristicConfig config;
 
   final List<double> _headYBuffer;
   final List<double> _headXBuffer;
@@ -42,7 +48,7 @@ class PassiveSpoofAnalyzer {
   int _writeIndex = 0;
   int _sampleCount = 0;
 
-  PassiveSpoofAnalyzer(this.config)
+  MotionHeuristicAnalyzer(this.config)
       : _headYBuffer = List<double>.filled(config.windowSize, 0.0),
         _headXBuffer = List<double>.filled(config.windowSize, 0.0),
         _leftEyeBuffer = List<double>.filled(config.windowSize, 0.0),
@@ -89,20 +95,20 @@ class PassiveSpoofAnalyzer {
   /// recomputed every call so it reflects the latest frames.
   ///
   /// Before the window is full ([isReady] is `false`) this returns
-  /// [PadResult.inconclusive] and caches nothing.
+  /// [MotionHeuristicResult.inconclusive] and caches nothing.
   ///
   /// Null-signal rule: a signal (head-Y, head-X, eye, bbox jitter) is only
   /// *evaluable* if it has at least 2 real (non-null) samples in the window.
   /// Non-evaluable signals are excluded from BOTH the passing-signal numerator
   /// and the required-signal denominator. If fewer than
-  /// [PadConfig.minPassingSignals] signals are evaluable, the verdict is
+  /// [MotionHeuristicConfig.minPassingSignals] signals are evaluable, the verdict is
   /// `inconclusive` (we cannot responsibly decide). Otherwise the verdict is
-  /// `live` when `passing >= minPassingSignals`, else `spoof`. The eye signal is
+  /// `motion` when `passing >= minPassingSignals`, else `still`. The eye signal is
   /// evaluable if either eye has ≥2 real samples; its variance is the max of
   /// whichever eye(s) had data. The bbox center is always present.
-  PadResult computeVerdict() {
+  MotionHeuristicResult computeVerdict() {
     if (!isReady) {
-      return PadResult.inconclusive(framesAnalyzed: _sampleCount);
+      return MotionHeuristicResult.inconclusive(framesAnalyzed: _sampleCount);
     }
 
     final n = config.windowSize;
@@ -128,7 +134,7 @@ class PassiveSpoofAnalyzer {
     // Eye signal: evaluable if either eye produced ≥2 real samples; use the max
     // stddev of whichever eye(s) had data.
     final eyeEvaluable = leftEye.count >= 2 || rightEye.count >= 2;
-    final eyeVar = _max(
+    final eyeVar = max(
       leftEye.count >= 2 ? leftEye.stddev : 0.0,
       rightEye.count >= 2 ? rightEye.stddev : 0.0,
     );
@@ -140,16 +146,16 @@ class PassiveSpoofAnalyzer {
     evaluable++;
     if (bboxJitter >= config.minBboxJitter) passing++;
 
-    final PadVerdict verdict;
+    final MotionHeuristicVerdict verdict;
     if (evaluable < config.minPassingSignals) {
-      verdict = PadVerdict.inconclusive;
+      verdict = MotionHeuristicVerdict.inconclusive;
     } else {
       verdict = passing >= config.minPassingSignals
-          ? PadVerdict.live
-          : PadVerdict.spoof;
+          ? MotionHeuristicVerdict.motion
+          : MotionHeuristicVerdict.still; // suspected still image
     }
 
-    return PadResult(
+    return MotionHeuristicResult(
       verdict: verdict,
       headYVariance: headY.stddev,
       headXVariance: headX.stddev,
@@ -218,6 +224,23 @@ class PassiveSpoofAnalyzer {
     }
     return (stddev: sqrt(sqDiff / count), count: count);
   }
+}
 
-  double _max(double a, double b) => a > b ? a : b;
+/// Pure block decision for a motion-heuristic [verdict] under [config].
+///
+/// Returns `false` whenever the heuristic is disabled, or the verdict is
+/// `motion`. A `still` verdict blocks only when [MotionHeuristicConfig.blockOnStill]
+/// is set; an `inconclusive` verdict only when
+/// [MotionHeuristicConfig.blockOnInconclusive] is set. No side effects — the
+/// screen owns the reset/announce.
+bool shouldBlock(MotionHeuristicVerdict verdict, MotionHeuristicConfig config) {
+  if (!config.enabled) return false;
+  switch (verdict) {
+    case MotionHeuristicVerdict.still:
+      return config.blockOnStill;
+    case MotionHeuristicVerdict.inconclusive:
+      return config.blockOnInconclusive;
+    case MotionHeuristicVerdict.motion:
+      return false;
+  }
 }

@@ -10,10 +10,11 @@ You are the data controller. The package is a client-side library with no server
 
 | Data | Where it lives | Who cleans it up |
 |---|---|---|
-| Selfie JPEG | Written by the `camera` plugin's `takePicture()` (`livelyness_detection_screen.dart:517`) unencrypted, in the app's temporary directory (per the `CapturedImage.delete()` doc comment; the exact location is chosen by the plugin). Path returned as `CapturedImage.imgPath`. | You. On success the package does not delete it; call `await capturedImage.delete()` (`captured_image.dart`, `delete()`). |
-| Orphaned captures | A capture finished after the screen closed, or after the flow already completed. | The package deletes these itself (`livelyness_detection_screen.dart:520-523`, `:564-566`). |
-| `Face` objects | Passed to your `DetectionConfig.onFaceDetected` callback on every detected frame (`livelyness_detection_screen.dart:365`). | You. Do not store, log or transmit them, or keep a reference past the callback. |
+| Selfie JPEG | Written by the `camera` plugin's `takePicture()` (`livelyness_detection_screen.dart:583`) unencrypted, in the app's temporary directory (per the `CapturedImage.delete()` doc comment; the exact location is chosen by the plugin). Path returned as `CapturedImage.imgPath`. | You. On success the package does not delete it; call `await capturedImage.delete()` (`captured_image.dart`, `delete()`). |
+| Orphaned captures | A capture finished after the screen closed, or after the flow already completed. | The package deletes these itself (`livelyness_detection_screen.dart:584-591`, `:627-637`). |
+| `Face` objects | Passed to your `DetectionConfig.onFaceDetected` callback on every detected frame (`livelyness_detection_screen.dart:381`). | You. Do not store, log or transmit them, or keep a reference past the callback. |
 | Path to the JPEG | `CapturedImage.imgPath`, also emitted by `toJson()` and `toMap()` (`captured_image.dart`). `toString()` prints `<redacted>` instead. | You. Do not log the path, the JSON, or the map. |
+| Motion-variance signals | `MotionHeuristicResult` (scalar head/eye/bbox standard deviations) — behavioural biometrics. Produced only when the opt-in motion heuristic is enabled, passed to your `MotionHeuristicConfig.onMotionHeuristicResult` callback on every capture attempt, and attached to `CapturedImage.motionHeuristicResult`. Not persisted by the package. `toMap()`/`toString()` are verdict-only; the raw signals surface only via `toDetailedMap()` or direct field reads (`motion_heuristic_result.dart`). | You. Do not log, persist or transmit the raw signals unencrypted. |
 
 The package's Dart code makes no network calls. The `camera` and `google_mlkit_face_detection` native dependencies are not audited here; ML Kit face detection runs on-device.
 

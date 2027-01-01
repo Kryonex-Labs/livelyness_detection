@@ -30,8 +30,8 @@ This package runs an active challenge-response liveness check on the device. It 
 ## Reading the result
 
 - `completedSteps` lists the steps that passed before capture. It is a client-side claim.
-- `didCaptureAutomatically == true` means capture was triggered after all steps passed. The automatic path only fires when every step is complete (`livelyness_detection_screen.dart:507`).
-- `didCaptureAutomatically == false` means the user tapped the manual capture button (`livelyness_detection_screen.dart:810`, calling `_takePicture(didCaptureAutomatically: false)`). That button only appears after `maxSecToDetect` elapses, and only when `allowAfterMaxSec` is `true` (default `false`, `detection_config.dart:137`; timer handling at `livelyness_detection_screen.dart:268`). In that case the picture may have been taken without completing the steps, so `completedSteps` may be partial or empty. Treat it as a weaker result, or leave `allowAfterMaxSec` off.
+- `didCaptureAutomatically == true` means capture was triggered after all steps passed. The automatic path only fires when every step is complete (`livelyness_detection_screen.dart:498`, calling `_takePicture(didCaptureAutomatically: true)`).
+- `didCaptureAutomatically == false` means the user tapped the manual capture button (`livelyness_detection_screen.dart:926`, calling `_takePicture(didCaptureAutomatically: false)`). That button only appears after `maxSecToDetect` elapses, and only when `allowAfterMaxSec` is `true` (default `false`, `detection_config.dart:153`; timer handling at `livelyness_detection_screen.dart:276`). In that case the picture may have been taken without completing the steps, so `completedSteps` may be partial or empty. Treat it as a weaker result, or leave `allowAfterMaxSec` off.
 - Both values can be forged by anyone controlling the app or device.
 
 ## Randomising steps
@@ -42,7 +42,26 @@ The `DetectionConfig.shuffleSteps` flag does this client-side shuffle (default `
 
 ## Motion heuristic (#41)
 
-An optional motion heuristic is under development (#41); it is not presentation attack detection and should be treated as an advisory signal.
+The package ships an **opt-in, advisory motion heuristic** (`MotionHeuristicConfig`, wired into `DetectionConfig.motionHeuristicConfig`). It is **not** presentation attack detection (PAD) and **not** anti-spoofing — do not describe it as either.
+
+All it does is tell apart a face that is moving from one that is completely still. Over a sliding window of frames it measures the involuntary micro-movement a real, moving face has (head yaw/pitch drift, eye-open-probability jitter, bounding-box wobble). A perfectly still, flat, non-moving image shows near-zero variance and is flagged as a suspected still image (`MotionHeuristicVerdict.still`); a moving face is `motion`.
+
+**What it catches:** only a still, flat, non-moving image held steady in front of the camera.
+
+**What it does NOT catch** (all of these move enough to pass it):
+
+- a hand-held photo — the hand's own jitter passes it,
+- a screen or video replay,
+- a deepfake,
+- a printed or 3D mask.
+
+So it is a weak usability signal, never a security gate.
+
+**Disabled and non-blocking by default.** It is off unless you pass `MotionHeuristicConfig(enabled: true)`. Even when enabled it never rejects a capture unless you opt in: a `still` verdict only blocks when `blockOnStill: true`, and an `inconclusive` verdict only blocks when `blockOnInconclusive: true`. Both default to `false` (fail open). When a block does fire, the screen shows `blockMessage` (configurable, English by default) and announces it to screen readers, then lets the user retry.
+
+**Inconclusive.** The heuristic needs a full analysis window (`windowSize`, default 45 frames ≈ 1.5s at 30fps) before it can decide. If the capture happens before the window fills, the verdict is `MotionHeuristicVerdict.inconclusive`, which passes by default. Signals the device never supplies (e.g. null head angles) are excluded rather than treated as failures, so a sparse window also yields `inconclusive` rather than a false `still`.
+
+**Unauthenticated.** The `MotionHeuristicResult` is produced on-device and is not signed or attested. Do not treat it as server-side proof of liveness; re-verify the capture server-side ([server-side-verification.md](server-side-verification.md)).
 
 ## Recommended use
 

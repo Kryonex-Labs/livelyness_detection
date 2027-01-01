@@ -140,6 +140,7 @@ The main configuration object passed to `LivelynessDetection.detect()`.
 | `stepCardStyle` | `StepCardStyle?` | `null` | Styling for the step instruction card. |
 | `ovalConfig` | `OvalConfig?` | `null` | Shape and size of the face oval guide. |
 | `cameraConfig` | `CameraConfig?` | `null` | Camera resolution, lens, and FPS. |
+| `motionHeuristicConfig` | `MotionHeuristicConfig` | disabled | Opt-in advisory motion heuristic (`enabled: false` by default). Flags a still, flat, non-moving image; it is **not** anti-spoofing and does not catch hand-held photos, screen replays, deepfakes, or masks. See [Security & anti-spoofing](docs/security-and-anti-spoofing.md). |
 | `infoScreenConfig` | `InfoScreenConfig?` | `null` | Content for the info screen (when `startWithInfoScreen` is `true`). |
 | `routeBuilder` | `Route Function(Widget)?` | `null` | Custom route transition. Uses `MaterialPageRoute` when `null`. |
 

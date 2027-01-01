@@ -1,25 +1,27 @@
 import 'package:livelyness_detection/index.dart';
 
-/// Overall verdict reached by the passive anti-spoofing analyzer.
-enum PadVerdict {
-  /// Enough micro-movement signals passed — treated as a real, live face.
-  live,
+/// Overall verdict reached by the motion heuristic.
+enum MotionHeuristicVerdict {
+  /// Enough micro-movement signals passed — the face was moving.
+  motion,
 
-  /// Too little variance across the window — treated as a flat/printed spoof.
-  spoof,
+  /// Too little variance across the window — a suspected still image (a flat,
+  /// non-moving image). Advisory only; this is not proof of a spoof.
+  still,
 
   /// Not enough frames were collected to decide (window never filled).
   inconclusive,
 }
 
-/// Result of a passive anti-spoofing (PAD) analysis pass.
+/// Result of a motion heuristic analysis pass.
 ///
-/// Carries the overall [verdict] plus the individual signal values that led to
-/// it, so callers can log or tune thresholds. All variance fields are standard
-/// deviations measured across the collected frame window.
-class PadResult extends Equatable {
+/// Carries the overall [verdict] plus signal values, readable on the object or
+/// via [toDetailedMap]; do not log or persist unencrypted (behavioural
+/// biometrics). All variance fields are standard deviations measured across the
+/// collected frame window.
+class MotionHeuristicResult extends Equatable {
   /// Overall verdict.
-  final PadVerdict verdict;
+  final MotionHeuristicVerdict verdict;
 
   /// Standard deviation of the head euler Y angle across the window (degrees).
   final double headYVariance;
@@ -39,7 +41,7 @@ class PadResult extends Equatable {
   /// Number of frames analyzed to produce this result.
   final int framesAnalyzed;
 
-  const PadResult({
+  const MotionHeuristicResult({
     required this.verdict,
     required this.headYVariance,
     required this.headXVariance,
@@ -50,9 +52,9 @@ class PadResult extends Equatable {
   });
 
   /// A result for when the window never filled: no decision could be made.
-  factory PadResult.inconclusive({int framesAnalyzed = 0}) {
-    return PadResult(
-      verdict: PadVerdict.inconclusive,
+  factory MotionHeuristicResult.inconclusive({int framesAnalyzed = 0}) {
+    return MotionHeuristicResult(
+      verdict: MotionHeuristicVerdict.inconclusive,
       headYVariance: 0.0,
       headXVariance: 0.0,
       eyeVariance: 0.0,
@@ -66,6 +68,11 @@ class PadResult extends Equatable {
   /// biometrics) so they do not leak when the caller persists or uploads
   /// CapturedImage.toMap(). Use [toDetailedMap] when you need the full
   /// telemetry and accept the privacy implications.
+  ///
+  /// Lossy round trip by design: because the variance signals are dropped,
+  /// `fromMap(toMap())` returns them as `0.0`, so it is NOT equal to the
+  /// original when any variance was non-zero. Use [toDetailedMap] for a
+  /// value-preserving round trip.
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'verdict': verdict.index,
@@ -88,16 +95,22 @@ class PadResult extends Equatable {
     };
   }
 
-  factory PadResult.fromMap(Map<String, dynamic> map) {
+  /// Restores from a map. Variance signals absent from a verdict-only
+  /// [toMap] come back as `0.0` (see [toMap] — the round trip is lossy by
+  /// design). Non-finite (`NaN` / infinity) doubles are treated as absent and
+  /// read as `0.0` so they cannot sneak past downstream range checks or crash
+  /// `toInt()`.
+  factory MotionHeuristicResult.fromMap(Map<String, dynamic> map) {
     final verdictIndex = map['verdict'];
     final verdict = (verdictIndex is int &&
             verdictIndex >= 0 &&
-            verdictIndex < PadVerdict.values.length)
-        ? PadVerdict.values[verdictIndex]
-        : PadVerdict.inconclusive;
-    double d(Object? v) => v is num ? v.toDouble() : 0.0;
-    int i(Object? v) => v is num ? v.toInt() : 0;
-    return PadResult(
+            verdictIndex < MotionHeuristicVerdict.values.length)
+        ? MotionHeuristicVerdict.values[verdictIndex]
+        : MotionHeuristicVerdict.inconclusive;
+    double d(Object? v) =>
+        v is num && v.toDouble().isFinite ? v.toDouble() : 0.0;
+    int i(Object? v) => v is num && v.toDouble().isFinite ? v.toInt() : 0;
+    return MotionHeuristicResult(
       verdict: verdict,
       headYVariance: d(map['headYVariance']),
       headXVariance: d(map['headXVariance']),
@@ -108,10 +121,12 @@ class PadResult extends Equatable {
     );
   }
 
+  /// Encodes the verdict-only [toMap]; same lossy round trip (variances drop to
+  /// `0.0`).
   String toJson() => json.encode(toMap());
 
-  factory PadResult.fromJson(String source) =>
-      PadResult.fromMap(json.decode(source));
+  factory MotionHeuristicResult.fromJson(String source) =>
+      MotionHeuristicResult.fromMap(json.decode(source));
 
   @override
   List<Object?> get props => [
@@ -127,5 +142,5 @@ class PadResult extends Equatable {
   // Verdict-only: the raw variance signals are behavioral biometrics and must
   // not leak into logs. Read the fields directly when you need the detail.
   @override
-  String toString() => 'PadResult(verdict: $verdict)';
+  String toString() => 'MotionHeuristicResult(verdict: $verdict)';
 }
