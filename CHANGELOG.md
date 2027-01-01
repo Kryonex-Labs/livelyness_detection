@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Added
+
+- `DetectionConfig.shuffleSteps` (default `false`): shuffles step order once per `detect()` call. UX friction, not replay defence.
+
 ### Docs
 
 - README: replaced overclaiming intro with an honest description (on-device active challenge-response; no texture/depth/passive PAD) and added a "not certified anti-spoofing" callout.

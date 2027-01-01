@@ -120,7 +120,8 @@ The main configuration object passed to `LivelynessDetection.detect()`.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `steps` | `List<LivelynessStepItem>` | **required** | Ordered list of liveness challenges the user must complete. |
+| `steps` | `List<LivelynessStepItem>` | **required** | Liveness challenges the user must complete. Run in list order unless `shuffleSteps` is set. |
+| `shuffleSteps` | `bool` | `false` | Shuffle step order once per `detect()` call. UX friction only, not replay defence; for that, have your server issue a one-time random step sequence and pass it as `steps` (see [server-side-verification](docs/server-side-verification.md)). Must stay `false` with a server-issued sequence, since shuffling breaks the server check that `completedSteps` matches the issued order. |
 | `thresholds` | `List<DetectionThreshold>?` | `null` | Custom sensitivity thresholds per detection type. Uses built-in defaults when `null`. |
 | `startWithInfoScreen` | `bool` | `false` | Show an instructional screen before detection begins. |
 | `maxSecToDetect` | `int` | `15` | Timeout in seconds. Detection ends after this duration. |
