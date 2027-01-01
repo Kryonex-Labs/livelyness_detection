@@ -30,6 +30,10 @@
 - Corrected the `allowAfterMaxSec` and `didCaptureAutomatically` descriptions (manual capture fallback after timeout).
 - `docs/detection-flow.md` and `docs/README.md`: removed references to the V1/V2 screens removed in 2.0.0.
 
+### Maintenance
+
+- Silenced the Flutter 3.47+ `package:flutter/material.dart` deprecation notice without raising the Flutter 3.22 floor; migration to `package:material_ui` is deferred until the floor moves to Flutter 3.47+. Dropped a redundant material re-export from the example app.
+
 ## 2.0.1
 
 ### Docs
