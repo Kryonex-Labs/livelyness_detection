@@ -29,6 +29,7 @@
 - Privacy section: clarified that the package's Dart code makes no network calls and that native dependencies are not audited here.
 - Corrected the `allowAfterMaxSec` and `didCaptureAutomatically` descriptions (manual capture fallback after timeout).
 - `docs/detection-flow.md` and `docs/README.md`: removed references to the V1/V2 screens removed in 2.0.0.
+- Rewrote `docs/architecture.md`, `docs/api-reference.md`, `docs/known-issues.md` and `docs/versions.md` for the 2.x package (they still described the pre-2.0 V1/V2 screens, `camerawesome` and `configure()`); removed the pre-2.0 warning from `docs/README.md`.
 
 ## 2.0.1
 

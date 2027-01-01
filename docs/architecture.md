@@ -1,95 +1,138 @@
 # Architecture
 
-> **Summary (for AI):** Code layout + the frame→`InputImage`→`FaceDetector`→`_detect()`→capture
-> pipeline. Pure-Dart package (no native code, no `flutter: plugin:` block); native comes from
-> plugins. **iOS → V1** (`camera`, shared `MLHelper`, thresholds configurable); **Android/other →
-> V2** (`camerawesome`, own detector, thresholds hardcoded). Gesture logic is inline in each
-> screen's `_detect()` — no shared helper, so V1/V2 diverge.
+> **Summary (for AI):** Pure-Dart Flutter package, one screen for iOS and Android. Entry:
+> `LivelynessDetection.detect(context:, config:)` pushes `LivelynessDetectionScreen`, which reads
+> `camera` frames, runs `google_mlkit_face_detection`, decides each step inline in `_detect()`,
+> captures with `takePicture()` and pops a `CapturedImage`. The optional motion heuristic and the
+> accessibility layer (semantics, announcements, haptics) hook into that same screen. Everything
+> is configured through one `DetectionConfig`.
 
 ## What runs where
 
-Pure-Dart Flutter package. No `android/` or `ios/` folders and **no `flutter: plugin:` block
-in `pubspec.yaml`** — so it's a plain package, not a federated plugin. All native work is
-borrowed from pub plugins:
+Pure-Dart Flutter package. The pubspec has no `flutter: plugin:` block, so it is a plain package
+with no native code of its own. Native work comes from pub plugins:
 
-- `google_mlkit_face_detection` — the actual face detector (landmarks, contours, eye-open /
-  smile probabilities, head Euler angles).
-- `camera` — camera feed for the **iOS** screen (V1).
-- `camerawesome` — camera feed for the **Android/other** screen (V2).
+- `google_mlkit_face_detection` - the face detector (eye-open and smile probabilities, head
+  Euler angles, optional contours).
+- `camera` - camera preview, image stream and `takePicture()`.
+
+The same screen and the same detection logic run on iOS and Android. The only per-platform
+branches are the camera image format and the rotation / coordinate maths (see
+[Platform differences](#platform-differences)).
 
 ## Module map
 
 ```
 lib/
-  livelyness_detection.dart        ← CONSUMER ENTRY. Defines LivelynessDetection singleton.
-  index.dart                       ← internal fat barrel (re-exports every 3rd-party dep). NOT for consumers.
-  livelyness_detection_platform_interface.dart  ┐ dead flutter-create plugin template
-  livelyness_detection_method_channel.dart       ┘ (getPlatformVersion) — never called. See known-issues.
+  livelyness_detection.dart   CONSUMER ENTRY. LivelynessDetection.detect(); re-exports src/.
+  index.dart                  internal barrel: re-exports third-party deps + src/ + the two
+                              platform-interface files. Does NOT export LivelynessDetection.
+  livelyness_detection_platform_interface.dart  ┐ unused plugin template (getPlatformVersion);
+  livelyness_detection_method_channel.dart       ┘ no native side registers it
   src/
+    index.dart                exports core/ and screens/
     core/
-      constants/    string + asset-path constants
-      enums/        LivelynessStep { blink, turnLeft, turnRight, smile }
-      models/       DetectionConfig, DetectionThreshold(+3 subtypes), LivelynessStepItem,
-                    FaceDetectionModel, CapturedImage
-      helpers/      MLHelper (FaceDetector wrapper), MathHelper (coord mapping), Utils (uuid, midpoint)
-      extensions/   ml_kit_extesion (AnalysisImage→InputImage), num/list helpers
-      custom_painters/  FaceDetectorPainter (V1 overlay), AndroidFaceDetectorPainter (V2 overlay)
+      constants/        AssetConstants, StringConstants
+      enums/            LivelynessStep { blink, turnLeft, turnRight, smile }
+      models/           DetectionConfig (+ StepCardStyle), DetectionThreshold (+ Smile / Blink /
+                        HeadTurn), LivelynessStepItem, CapturedImage, OvalConfig, CameraConfig,
+                        InfoScreenConfig (+ GuidanceItem), LivelynessSemanticsConfig,
+                        MotionHeuristicConfig, MotionHeuristicResult (+ Verdict),
+                        FaceDetectionModel
+      motion_heuristic/ MotionHeuristicAnalyzer, shouldBlock()
+      helpers/          MathHelper (overlay coordinate mapping), Utils, semantics_helpers.dart
+                        (livelynessAnnounce / livelynessHaptic; NOT exported)
+      extensions/       small int / double / List<Point> helpers
+      custom_painters/  FaceDetectorPainter (contour vertices), OvalOverlayPainter +
+                        InvertedOvalClipper + livelynessOvalRect (scrim, frosted surround, ring)
     screens/
-      m7_livelyness_detection_screen.dart      LivelynessDetectionScreenV1  (iOS, camera plugin)
-      m7_livelyness_detection_screen_v2.dart   LivelynessDetectionPageV2/ScreenV2 (Android, camerawesome)
-      camera_preview.dart                      dead stub (returns Placeholder). See known-issues.
-      components/  steps_overlay (step state machine), info_widget (intro), detection_widget (V2 overlay host)
+      livelyness_detection_screen.dart   LivelynessDetectionScreen + state; also the
+                                         @visibleForTesting widgets (hidden from the barrel)
+      components/   detection_widget.dart (FaceVerticesOverlay), info_widget.dart
+                    (LivelynessInfoWidget, the intro screen)
+    assets/         Lottie JSON, mesh png, demo gifs
 ```
 
-Everything under `src/` reaches consumers because `livelyness_detection.dart` does
-`export './src/index.dart'`. It's public API surface even though most of it (screens,
-painters, helpers) is internal — treat only the symbols in [api-reference.md](api-reference.md)
-as the supported contract.
+What a consumer sees: `livelyness_detection.dart` exports `LivelynessDetection` and everything
+under `src/` except the `hide`n screen widgets and `semantics_helpers.dart`. It does not
+re-export third-party packages, so import `camera` / `google_mlkit_face_detection` / `flutter`
+yourself for types such as `Face` or `Color`. The supported contract is listed in
+[api-reference.md](api-reference.md); other exported symbols (painters, `MathHelper`, the
+screen itself) are implementation detail.
 
-## Import / barrel structure
-
-Two entry points with **asymmetric** surfaces — this trips people up:
-
-- `livelyness_detection.dart` → the `LivelynessDetection` class + all `src/` types. **Use this.**
-- `index.dart` → all third-party re-exports + `src/`, but **not** the `LivelynessDetection`
-  class. Importing `index.dart` alone gives you the models but not the entry point.
-
-`livelyness_detection.dart` *imports* (not exports) `index.dart`, so third-party packages are
-internal plumbing, not re-exposed to consumers.
-
-## Detection pipeline (end to end)
+## Data flow
 
 ```
-detectLivelyness(context, config)
-  └─ Navigator.push → platform screen (iOS: V1 / else: V2)
-       └─ camera frame stream
-            └─ frame → InputImage
-                 │   V1: CameraImage bytes → InputImage.fromBytes
-                 │   V2: AnalysisImage → .toInputImage()  (ml_kit_extesion.dart)
-            └─ MLHelper / FaceDetector.processImage → List<Face>   (3× retry on empty)
-                 └─ no face? → reset all steps
-                 └─ face? → _detect(face, currentStep)
-                      └─ gesture threshold met? → mark step done → overlay.nextPage()
-                           └─ last step done → onCompleted → take picture
-                                └─ Navigator.pop(CapturedImage(imgPath, didCaptureAutomatically))
+LivelynessDetection.detect(context, config)
+  guard: a second call while one is on screen returns null
+  Navigator.push (config.routeBuilder, else MaterialPageRoute) -> LivelynessDetectionScreen
+    optional info screen (startWithInfoScreen) -> user taps start
+    CameraController.startImageStream           camera, front lens by default, NV21 / BGRA8888
+      _processCameraImage                       drops frames above cameraConfig.maxDetectionFps
+        _inputImageFromCamera                   CameraImage -> ML Kit InputImage
+          FaceDetector.processImage             accurate mode, classification + tracking on
+            no face:  reset motion window, reset all steps, face-lost announcement
+            face:     onFaceDetected(face)
+                      MotionHeuristicAnalyzer.addSample(face)   (only if enabled)
+                      _detect(face, currentStep)                blink / turn / smile thresholds
+                        step passed: haptic, onStepCompleted, ring animation, next step
+                        last step passed: _takePicture(didCaptureAutomatically: true)
+    _takePicture
+      motion heuristic gate (only if enabled): computeVerdict -> onMotionHeuristicResult
+        blocked (shouldBlock): show + announce blockMessage, reset steps, keep feed, no capture
+      stopImageStream -> takePicture() -> XFile
+    _onDetectionCompleted -> onComplete(result) -> Navigator.pop(CapturedImage?)
 ```
 
-The gesture thresholds live **inline in each screen's `_detect()` method**, not in a shared
-helper — which is why V1 and V2 can (and do) disagree. See [detection-flow.md](detection-flow.md).
+Timeout runs beside this: one `Timer(maxSecToDetect)` per camera start. On expiry it calls
+`onTimeout`, then either shows the manual capture button (`allowAfterMaxSec`) or pops `null`.
+Closing the screen, or an unrecoverable camera error (no camera, permission denied, more than
+two failed capture retries), also pops `null`.
 
-## V1 vs V2
+How each gesture is decided is in [detection-flow.md](detection-flow.md).
 
-| Concern | V1 (iOS) | V2 (Android/other) |
+## Where the optional layers plug in
+
+**Motion heuristic** (`core/motion_heuristic/`). The screen creates one `MotionHeuristicAnalyzer`
+only when `motionHeuristicConfig.enabled` is true. It receives scalar signals from each detected
+face (never the `Face` object), is reset when the face is lost, and is asked for a verdict at
+capture time. The verdict is attached to `CapturedImage.motionHeuristicResult` and can block the
+capture through `shouldBlock()`. It is advisory and not anti-spoofing; see
+[security-and-anti-spoofing.md](security-and-anti-spoofing.md).
+
+**Semantics and accessibility** (`LivelynessSemanticsConfig`, `semantics_helpers.dart`). Labels
+for the close button, capture button and progress node come from the config. Announcements go
+through `livelynessAnnounce` (gated on `announce`) on state transitions: verification complete,
+face lost, timeout, capture button available, and the motion block message. `livelynessHaptic`
+fires on each completed step (gated on `hapticOnStepComplete`).
+
+**Privacy handling in the pipeline.** Consumer callbacks are wrapped so a throw is reported via
+`FlutterError.reportError` and never breaks the flow. A capture that finishes after the flow has
+already closed is deleted by the screen. See [privacy-and-consent.md](privacy-and-consent.md).
+
+## Platform differences
+
+These are code-level branches, not known behavioural bugs:
+
+- Image format: Android requests `nv21`, iOS `bgra8888`; other formats are dropped
+  (`livelyness_detection_screen.dart`, `_startLiveFeed` and `_inputImageFromCamera`).
+- Rotation: iOS uses the sensor orientation; Android combines sensor orientation with device
+  orientation, and the lens direction decides the sign.
+- Overlay mapping: `MathHelper.translateX/translateY` divide by a different image dimension on
+  iOS than on Android.
+
+## Dependencies (`pubspec.yaml`)
+
+| Package | Constraint | Used for |
 |---|---|---|
-| Camera plugin | `camera` (`CameraController`) | `camerawesome` (`CameraAwesomeBuilder.custom`) |
-| Face detector | shared `MLHelper.instance` | its **own** `FaceDetector` instance |
-| Frame → InputImage | manual `InputImage.fromBytes` | `AnalysisImage.toInputImage()` (NV21, w=250, 30fps) |
-| Overlay painter | `FaceDetectorPainter` (open polylines) | `AndroidFaceDetectorPainter` (closed polygons, optional dash) |
-| Thresholds source | `LivelynessDetection.instance.thresholdConfig` (configurable) | **hardcoded inline** (config ignored) |
-| `turnRight` check | `> -50` **(bug — auto-passes)** | `< -50` (correct) |
-| Double-pop guard | `_isTakingPicture` (capture only) | `_isCompleted` flag |
-| Preview | camera preview drawn twice with `BackdropFilter` blur | single camerawesome preview |
+| `camera` | `^0.12.2` | preview, image stream, capture |
+| `google_mlkit_face_detection` | `^0.15.1` | face detection |
+| `animate_do` | `^5.1.0` | step-complete check animation (`ZoomIn`); re-exported by `index.dart` |
+| `lottie` | `^3.8.2` | info-screen animation |
+| `equatable` | `^3.0.0` | `DetectionThreshold`, `MotionHeuristicConfig`, `MotionHeuristicResult` equality |
+| `collection` | `^1.19.1` | `firstWhereOrNull` |
+| `uuid` | `^4.6.0` | `Utils.generate()`; re-exported by `index.dart` |
+| `plugin_platform_interface` | `^2.1.8` | only the unused platform-interface template |
 
-Shared between both: the `DetectionConfig`, the step-overlay state machine, the `maxSecToDetect`
-timeout behaviour, the info screen, the close/cancel button, and the manual-capture button that
-appears after timeout when `allowAfterMaxSec` is true.
+Dev: `flutter_lints ^6.0.0`, `flutter_test`. Environment: Dart `>=3.4.3 <4.0.0`, Flutter
+`>=3.22.0`. Version history is in [versions.md](versions.md).
