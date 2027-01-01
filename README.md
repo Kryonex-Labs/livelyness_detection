@@ -19,13 +19,14 @@
   - [StepCardStyle](#stepcardstyle)
   - [InfoScreenConfig](#infoscreenconfig)
 - [Privacy & Biometric Data](#privacy--biometric-data)
+- [Documentation](#documentation)
 - [Contributors](#contributors)
 
 ## What is Livelyness Detection?
 
-Liveness detection for face recognition in biometrics is a technique where an algorithm detects if the person in front of the camera is alive and real. The algorithm is able to recognize a live person from presentation attacks - where a bad actor uses someone else's physical characteristics or biometric data (known as "spoofs") for impersonation.
+A Flutter package that runs an active challenge-response liveness check on the device: the user is asked to blink, smile, or turn their head left or right (`LivelynessStep`), each step is verified from ML Kit face-detection output, and a selfie is captured once all steps pass. It uses no texture analysis, depth sensing, or passive presentation attack detection.
 
-`Spoofing` attempts using printed photos, recordings, deep fake pictures, and 3D masks poses a serious threat. `Facial Liveness Detection` incorporates specialized features to identify biometric spoofing attacks. Even though face recognition can reliably answer "Is this the right person?", it cannot answer "Is this a live person?" This is where liveness detection plays a significant role in fraud detection and mitigation.
+> **Not certified anti-spoofing.** This package has not been evaluated against ISO/IEC 30107-3 and does not claim to stop printed photos, screen replays, deepfakes, virtual cameras, or masks. Do not use it as the sole gate for KYC, payments, or authentication. Treat the result as an untrusted client-side signal and verify server-side. See [Security & anti-spoofing](docs/security-and-anti-spoofing.md), [Server-side verification](docs/server-side-verification.md), and [Privacy & consent](docs/privacy-and-consent.md).
 
 ## Platform Support
 
@@ -104,7 +105,7 @@ final CapturedImage? result = await LivelynessDetection.detect(
 
 The returned `CapturedImage` contains:
 - `imgPath` - path to the captured JPEG
-- `didCaptureAutomatically` - whether the capture was auto-triggered
+- `didCaptureAutomatically` - `true` if captured after all steps passed, `false` if the user used the manual capture fallback after timeout
 - `completedSteps` - list of steps the user completed
 
 ### Demo
@@ -123,7 +124,7 @@ The main configuration object passed to `LivelynessDetection.detect()`.
 | `thresholds` | `List<DetectionThreshold>?` | `null` | Custom sensitivity thresholds per detection type. Uses built-in defaults when `null`. |
 | `startWithInfoScreen` | `bool` | `false` | Show an instructional screen before detection begins. |
 | `maxSecToDetect` | `int` | `15` | Timeout in seconds. Detection ends after this duration. |
-| `allowAfterMaxSec` | `bool` | `false` | If `true`, returns the captured image even on timeout. If `false`, returns `null`. |
+| `allowAfterMaxSec` | `bool` | `false` | If `true`, a manual capture button appears on timeout and a tap returns a `CapturedImage` with `didCaptureAutomatically: false` (steps not necessarily completed). If `false`, timeout returns `null`. |
 | `showFacialVertices` | `bool` | `false` | Render raw face mesh vertices on the camera preview (debug). |
 | `displayLines` | `bool` | `true` | Draw face contour lines on the preview. |
 | `displayDots` | `bool` | `true` | Draw face contour dots on the preview. |
@@ -260,15 +261,22 @@ Shown when `startWithInfoScreen: true`. Lets you display preparation instruction
 
 ## Privacy & Biometric Data
 
-A captured face is **biometric data**. Depending on your jurisdiction it may be regulated as a special category of personal data (GDPR Art. 9) or under biometric privacy laws such as BIPA.
+A captured face is **biometric data**. Depending on your jurisdiction it may be regulated as a special category of personal data (e.g. GDPR Art. 9) or under biometric privacy laws (e.g. BIPA). This is not legal advice.
 
-What this package does and does not do:
+- This package's Dart code makes no network calls. The `camera` and `google_mlkit_face_detection` native dependencies are not audited here; ML Kit face detection runs on-device.
+- A single unencrypted JPEG is written to the app's temporary/cache directory by the camera plugin. Call `await capturedImage.delete()` when you are done; the package does not delete it on success.
+- You (the app) are the data controller. Obtain consent **before** calling `detect()`. The optional info screen is instructional, not a consent flow, and the package ships no consent widget.
+- Do not log `CapturedImage` naively: `toString()` redacts the path, but `imgPath`, `toJson()` and `toMap()` expose it.
+- `completedSteps` and `didCaptureAutomatically` are client-side signals only and can be forged. Verify server-side for any authentication decision.
 
-- It performs **no network I/O** and keeps **no persistent storage** beyond a single unencrypted JPEG written to the app's temporary directory.
-- It returns the file path in `CapturedImage`. You (the app) are the data controller: obtain explicit consent before launching detection.
-- **Delete the file as soon as you are done** via `await capturedImage.delete()`. The package does not delete it for you.
-- Do **not** log `CapturedImage` naively - `toString()` redacts the path, but `imgPath`/`toJson()` still expose it.
-- `completedSteps` and auto-capture results are **client-side liveness signals only**; they are not tamper-proof. Perform **server-side verification** for any authentication decision.
+Details: [Privacy & consent](docs/privacy-and-consent.md) and [Server-side verification](docs/server-side-verification.md).
+
+## Documentation
+
+- [Security & anti-spoofing](docs/security-and-anti-spoofing.md)
+- [Privacy & consent](docs/privacy-and-consent.md)
+- [Server-side verification](docs/server-side-verification.md)
+- [Docs index](docs/README.md)
 
 ## Contributors
 
